@@ -1,0 +1,18 @@
+2026-07-15 12:19:37 | INFO     | core.application | Jarvis 0.1.0 initialized.
+2026-07-15 12:19:40 | ERROR    | models.ollama | Cannot connect to Ollama: [WinError 10061] No connection could be made because the target machine actively refused it
+2026-07-15 12:32:16 | ERROR    | models.ollama | Cannot connect to Ollama: [WinError 10061] No connection could be made because the target machine actively refused it
+2026-07-15 12:47:25 | INFO     | core.application | Jarvis 0.1.0 initialized.
+2026-07-15 12:48:17 | INFO     | core.application | Jarvis 0.1.0 initialized.
+2026-07-15 12:54:20 | INFO     | core.application | Jarvis 0.1.0 initialized.
+2026-07-15 15:53:11 | INFO     | core.application | Jarvis 0.1.0 initialized.
+2026-07-15 15:54:13 | INFO     | core.application | Jarvis 0.1.0 initialized.
+2026-07-15 15:57:39 | INFO     | core.application | Jarvis 0.1.0 initialized.
+2026-07-15 21:06:41 | INFO     | core.application | Jarvis 0.1.0 initialized.
+2026-07-16 01:45:32 | INFO     | core.application | Jarvis 0.1.0 initialized.
+2026-07-16 01:56:24 | INFO     | core.application | Jarvis 0.1.0 initialized.
+2026-07-16 02:14:42 | INFO     | core.application | Jarvis 0.1.0 initialized.
+2026-07-16 02:17:00 | INFO     | core.application | Jarvis 0.1.0 initialized.
+2026-07-16 02:28:34 | INFO     | core.application | Jarvis 0.1.0 initialized.
+2026-07-16 02:32:22 | INFO     | core.application | Jarvis 0.1.0 initialized.
+2026-07-16 02:46:32 | INFO     | core.application | Jarvis 0.1.0 initialized.
+2026-07-16 02:47:01 | INFO     | core.application | Jarvis 0.1.0 initialized.

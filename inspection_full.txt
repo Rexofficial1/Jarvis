@@ -1,0 +1,1773 @@
+﻿==================== chat\cli.py ====================
+"""
+Console interface for Jarvis.
+"""
+
+from __future__ import annotations
+
+from chat.service import ChatService
+
+
+class ChatCLI:
+    """
+    Interactive command-line interface.
+    """
+
+    def __init__(self, chat: ChatService) -> None:
+        self._chat = chat
+
+    def run(self) -> None:
+        """
+        Start the interactive console.
+        """
+
+        print("Type 'exit' to quit.")
+        print("Type '/clear' to start a new conversation.\n")
+
+        while True:
+            prompt = input("You > ").strip()
+
+            if not prompt:
+                continue
+
+            command = prompt.lower()
+
+            if command in {"exit", "quit"}:
+                break
+
+            if command == "/clear":
+                self._chat.clear()
+                print("Jarvis > Conversation cleared.\n")
+                continue
+
+            try:
+                reply = self._chat.ask(prompt)
+                print(f"Jarvis > {reply}\n")
+
+            except Exception as error:
+                print(f"Jarvis > {error}\n")
+
+==================== chat\engine.py ====================
+"""
+Jarvis Chat Engine.
+
+Stateless conversation engine responsible only for sending
+conversation history to the configured language model.
+"""
+
+from __future__ import annotations
+
+from chat.session import ConversationSession
+from models.ollama import OllamaClient
+
+
+class ChatEngine:
+    """
+    Stateless chat engine.
+
+    Conversation history is managed by ConversationSession.
+    This class only communicates with the model.
+    """
+
+    def __init__(self, ollama: OllamaClient) -> None:
+        self._ollama = ollama
+
+    def chat(self, session: ConversationSession) -> str:
+        """
+        Send the supplied conversation session to the language model.
+
+        Args:
+            session:
+                Conversation to send.
+
+        Returns:
+            Assistant response text.
+        """
+
+        response = self._ollama.chat(
+            session.ollama_messages()
+        )
+
+        message = response.get("message", {})
+
+        return message.get("content", "")
+
+==================== chat\message.py ====================
+"""
+Chat message models for Jarvis.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(slots=True, frozen=True)
+class ChatMessage:
+    """
+    Represents a single chat message exchanged with the language model.
+    """
+
+    role: str
+    content: str
+
+    def to_dict(self) -> dict[str, str]:
+        """
+        Convert the message to the format expected by the Ollama Chat API.
+        """
+        return {
+            "role": self.role,
+            "content": self.content,
+        }
+
+==================== chat\service.py ====================
+"""
+High-level chat service for Jarvis.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from chat.engine import ChatEngine
+from chat.session import ConversationSession
+from prompts.loader import PromptLoader
+
+
+class ChatService:
+    """
+    Public conversation interface for Jarvis.
+
+    Owns one conversation session and coordinates interaction
+    with the chat engine.
+    """
+
+    def __init__(
+        self,
+        engine: ChatEngine,
+        max_messages: int = 20,
+    ) -> None:
+        self._engine = engine
+        self._session = ConversationSession(max_messages)
+
+        self._prompts = PromptLoader(Path("prompts"))
+
+    def ask(self, prompt: str) -> str:
+        """
+        Send a prompt to the assistant.
+
+        Returns:
+            Assistant response text.
+        """
+
+        if self._session.message_count() == 0:
+            self._session.add_system(
+                self._prompts.load("system")
+            )
+
+        self._session.add_user(prompt)
+
+        reply = self._engine.chat(self._session)
+
+        self._session.add_assistant(reply)
+
+        return reply
+
+    def clear(self) -> None:
+        """
+        Clear the current conversation.
+        """
+        self._session.clear()
+
+    def message_count(self) -> int:
+        """
+        Return the number of messages in the current session.
+        """
+        return self._session.message_count()
+
+    @property
+    def session(self) -> ConversationSession:
+        """
+        Return the active conversation session.
+        """
+        return self._session
+
+==================== chat\session.py ====================
+"""
+Conversation session management for Jarvis.
+"""
+
+from __future__ import annotations
+
+from collections import deque
+
+from chat.message import ChatMessage
+
+
+class ConversationSession:
+    """
+    Maintains the in-memory conversation history.
+
+    This class is intentionally independent of persistent memory.
+    """
+
+    def __init__(self, max_messages: int = 20) -> None:
+        if max_messages < 1:
+            raise ValueError("max_messages must be greater than zero.")
+
+        self._messages: deque[ChatMessage] = deque(maxlen=max_messages)
+
+    def add_user(self, content: str) -> None:
+        """Add a user message."""
+        self._messages.append(ChatMessage("user", content))
+
+    def add_assistant(self, content: str) -> None:
+        """Add an assistant message."""
+        self._messages.append(ChatMessage("assistant", content))
+
+    def add_system(self, content: str) -> None:
+        """Add a system message."""
+        self._messages.append(ChatMessage("system", content))
+
+    def clear(self) -> None:
+        """Remove all conversation history."""
+        self._messages.clear()
+
+    def message_count(self) -> int:
+        """Return the number of stored messages."""
+        return len(self._messages)
+
+    def messages(self) -> tuple[ChatMessage, ...]:
+        """Return all stored messages."""
+        return tuple(self._messages)
+
+    def ollama_messages(self) -> list[dict[str, str]]:
+        """
+        Return conversation history formatted for the Ollama Chat API.
+        """
+        return [message.to_dict() for message in self._messages]
+
+==================== core\application.py ====================
+"""
+Application container for Jarvis.
+"""
+
+from __future__ import annotations
+
+from chat.engine import ChatEngine
+from chat.service import ChatService
+from core.logger import get_logger
+from core.settings import settings
+from models.ollama import OllamaClient
+
+
+class JarvisApplication:
+    """
+    Owns all long-lived shared application services.
+    """
+
+    def __init__(self) -> None:
+        self.settings = settings
+        self.logger = get_logger(__name__)
+
+        self.ollama = OllamaClient()
+
+        # Internal infrastructure
+        self.chat_engine = ChatEngine(self.ollama)
+
+        # Public service
+        self.chat = ChatService(self.chat_engine)
+
+        self.logger.info(
+            "%s %s initialized.",
+            self.settings.app_name,
+            self.settings.app_version,
+        )
+
+    def health_check(self) -> dict[str, str]:
+        return {
+            "application": "OK",
+            "settings": "OK",
+            "logger": "OK",
+            "ollama_server": (
+                "OK" if self.ollama.is_running() else "OFFLINE"
+            ),
+        }
+
+    def shutdown(self) -> None:
+        self.ollama.close()
+
+==================== core\assistant.py ====================
+
+==================== core\logger.py ====================
+import logging
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+
+from core.settings import settings
+
+LOG_DIR = Path(__file__).resolve().parent.parent / "logs"
+LOG_DIR.mkdir(exist_ok=True)
+
+LOG_FILE = LOG_DIR / "jarvis.log"
+
+
+def get_logger(name: str) -> logging.Logger:
+    logger = logging.getLogger(name)
+
+    if logger.handlers:
+        return logger
+
+    logger.setLevel(getattr(logging, settings.log_level.upper(), logging.INFO))
+
+    formatter = logging.Formatter(
+        "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
+        "%Y-%m-%d %H:%M:%S",
+    )
+
+    file_handler = RotatingFileHandler(
+        LOG_FILE,
+        maxBytes=5 * 1024 * 1024,
+        backupCount=3,
+        encoding="utf-8",
+    )
+
+    file_handler.setFormatter(formatter)
+
+    console_handler = logging.StreamHandler()
+    console_handler.setFormatter(formatter)
+
+    logger.addHandler(file_handler)
+    logger.addHandler(console_handler)
+
+    logger.propagate = False
+
+    return logger
+
+==================== core\router.py ====================
+
+==================== core\services.py ====================
+"""
+Service registry for Jarvis.
+
+Provides a central place to register and retrieve shared
+application services.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+
+class ServiceRegistry:
+    """
+    Stores shared application services.
+
+    Each service is registered exactly once and retrieved
+    by a unique name.
+    """
+
+    def __init__(self) -> None:
+        self._services: dict[str, Any] = {}
+
+    def register(self, name: str, service: Any) -> None:
+        """
+        Register a shared service.
+
+        Raises:
+            ValueError: if the service name already exists.
+        """
+        if name in self._services:
+            raise ValueError(f"Service '{name}' is already registered.")
+
+        self._services[name] = service
+
+    def get(self, name: str) -> Any:
+        """
+        Retrieve a registered service.
+
+        Raises:
+            KeyError: if the service does not exist.
+        """
+        if name not in self._services:
+            raise KeyError(f"Unknown service '{name}'.")
+
+        return self._services[name]
+
+    def registered_services(self) -> tuple[str, ...]:
+        """
+        Return the names of all registered services.
+        """
+        return tuple(sorted(self._services))
+
+==================== core\settings.py ====================
+from pathlib import Path
+import os
+
+from dotenv import load_dotenv
+from pydantic import BaseModel
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+
+load_dotenv(ROOT_DIR / ".env")
+
+
+class Settings(BaseModel):
+    app_name: str = os.getenv("APP_NAME", "Jarvis")
+    app_version: str = os.getenv("APP_VERSION", "0.1.0")
+
+    ollama_host: str = os.getenv("OLLAMA_HOST", "http://127.0.0.1:11434")
+    chat_model: str = os.getenv("CHAT_MODEL", "qwen3:4b")
+    coder_model: str = os.getenv("CODER_MODEL", "qwen-local:latest")
+    vision_model: str = os.getenv("VISION_MODEL", "qwen2.5vl:3b")
+    log_level: str = os.getenv("LOG_LEVEL", "INFO")
+
+
+settings = Settings()
+
+==================== database\sqlite.py ====================
+"""
+SQLite database access layer for Jarvis.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+
+class SQLiteDatabase:
+    """
+    Lightweight SQLite wrapper.
+
+    This class is responsible only for database access.
+    """
+
+    def __init__(self, database_path: Path) -> None:
+        self._database_path = database_path
+
+        self._connection = sqlite3.connect(
+            database_path
+        )
+
+        self._connection.row_factory = sqlite3.Row
+
+    def execute(
+        self,
+        sql: str,
+        parameters: tuple[Any, ...] = (),
+    ) -> sqlite3.Cursor:
+        """
+        Execute a SQL statement.
+        """
+        cursor = self._connection.execute(
+            sql,
+            parameters,
+        )
+
+        self._connection.commit()
+
+        return cursor
+
+    def fetchall(
+        self,
+        sql: str,
+        parameters: tuple[Any, ...] = (),
+    ) -> list[sqlite3.Row]:
+        """
+        Execute a query and return all rows.
+        """
+        cursor = self._connection.execute(
+            sql,
+            parameters,
+        )
+
+        return list(cursor.fetchall())
+
+    def fetchone(
+        self,
+        sql: str,
+        parameters: tuple[Any, ...] = (),
+    ) -> sqlite3.Row | None:
+        """
+        Execute a query and return one row.
+        """
+        cursor = self._connection.execute(
+            sql,
+            parameters,
+        )
+
+        return cursor.fetchone()
+
+    def close(self) -> None:
+        """
+        Close the database connection.
+        """
+        self._connection.close()
+
+==================== inspection.txt ====================
+==================== launcher.py ====================
+"""
+Jarvis launcher.
+"""
+
+from __future__ import annotations
+
+from core.application import JarvisApplication
+
+
+def main() -> None:
+    app = JarvisApplication()
+
+    print(f"{app.settings.app_name} {app.settings.app_version}")
+
+    status = app.health_check()
+
+    print(f"Ollama Server : {status['ollama_server']}")
+    print("Type 'exit' to quit.\n")
+
+    try:
+        while True:
+            prompt = input("You > ").strip()
+
+            if not prompt:
+                continue
+
+            if prompt.lower() in {"exit", "quit"}:
+                break
+
+            if status["ollama_server"] != "OK":
+                print(
+                    "Jarvis > Ollama server is unavailable on this machine."
+                )
+                continue
+
+            try:
+                reply = app.chat.ask(prompt)
+                print(f"Jarvis > {reply}\n")
+            except Exception as error:
+                print(f"Jarvis > Error: {error}")
+
+    finally:
+        app.shutdown()
+
+
+if __name__ == "__main__":
+    main()
+
+==================== core\application.py ====================
+"""
+Application container for Jarvis.
+"""
+
+from __future__ import annotations
+
+from chat.engine import ChatEngine
+from chat.service import ChatService
+from core.logger import get_logger
+from core.settings import settings
+from models.ollama import OllamaClient
+
+
+class JarvisApplication:
+    """
+    Owns all long-lived shared application services.
+    """
+
+    def __init__(self) -> None:
+        self.settings = settings
+        self.logger = get_logger(__name__)
+
+        self.ollama = OllamaClient()
+
+        # Internal infrastructure
+        self.chat_engine = ChatEngine(self.ollama)
+
+        # Public service
+        self.chat = ChatService(self.chat_engine)
+
+        self.logger.info(
+            "%s %s initialized.",
+            self.settings.app_name,
+            self.settings.app_version,
+        )
+
+    def health_check(self) -> dict[str, str]:
+        return {
+            "application": "OK",
+            "settings": "OK",
+            "logger": "OK",
+            "ollama_server": (
+                "OK" if self.ollama.is_running() else "OFFLINE"
+            ),
+        }
+
+    def shutdown(self) -> None:
+        self.ollama.close()
+
+==================== core\services.py ====================
+"""
+Service registry for Jarvis.
+
+Provides a central place to register and retrieve shared
+application services.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+
+class ServiceRegistry:
+    """
+    Stores shared application services.
+
+    Each service is registered exactly once and retrieved
+    by a unique name.
+    """
+
+    def __init__(self) -> None:
+        self._services: dict[str, Any] = {}
+
+    def register(self, name: str, service: Any) -> None:
+        """
+        Register a shared service.
+
+        Raises:
+            ValueError: if the service name already exists.
+        """
+        if name in self._services:
+            raise ValueError(f"Service '{name}' is already registered.")
+
+        self._services[name] = service
+
+    def get(self, name: str) -> Any:
+        """
+        Retrieve a registered service.
+
+        Raises:
+            KeyError: if the service does not exist.
+        """
+        if name not in self._services:
+            raise KeyError(f"Unknown service '{name}'.")
+
+        return self._services[name]
+
+    def registered_services(self) -> tuple[str, ...]:
+        """
+        Return the names of all registered services.
+        """
+        return tuple(sorted(self._services))
+
+==================== chat\service.py ====================
+"""
+High-level chat service for Jarvis.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from chat.engine import ChatEngine
+from chat.session import ConversationSession
+from prompts.loader import PromptLoader
+
+
+class ChatService:
+    """
+    Public conversation interface for Jarvis.
+
+    Owns one conversation session and coordinates interaction
+    with the chat engine.
+    """
+
+    def __init__(
+        self,
+        engine: ChatEngine,
+        max_messages: int = 20,
+    ) -> None:
+        self._engine = engine
+        self._session = ConversationSession(max_messages)
+
+        self._prompts = PromptLoader(Path("prompts"))
+
+    def ask(self, prompt: str) -> str:
+        """
+        Send a prompt to the assistant.
+
+        Returns:
+            Assistant response text.
+        """
+
+        if self._session.message_count() == 0:
+            self._session.add_system(
+                self._prompts.load("system")
+            )
+
+        self._session.add_user(prompt)
+
+        reply = self._engine.chat(self._session)
+
+        self._session.add_assistant(reply)
+
+        return reply
+
+    def clear(self) -> None:
+        """
+        Clear the current conversation.
+        """
+        self._session.clear()
+
+    def message_count(self) -> int:
+        """
+        Return the number of messages in the current session.
+        """
+        return self._session.message_count()
+
+    @property
+    def session(self) -> ConversationSession:
+        """
+        Return the active conversation session.
+        """
+        return self._session
+
+==================== chat\engine.py ====================
+"""
+Jarvis Chat Engine.
+
+Stateless conversation engine responsible only for sending
+conversation history to the configured language model.
+"""
+
+from __future__ import annotations
+
+from chat.session import ConversationSession
+from models.ollama import OllamaClient
+
+
+class ChatEngine:
+    """
+    Stateless chat engine.
+
+    Conversation history is managed by ConversationSession.
+    This class only communicates with the model.
+    """
+
+    def __init__(self, ollama: OllamaClient) -> None:
+        self._ollama = ollama
+
+    def chat(self, session: ConversationSession) -> str:
+        """
+        Send the supplied conversation session to the language model.
+
+        Args:
+            session:
+                Conversation to send.
+
+        Returns:
+            Assistant response text.
+        """
+
+        response = self._ollama.chat(
+            session.ollama_messages()
+        )
+
+        message = response.get("message", {})
+
+        return message.get("content", "")
+
+==================== chat\session.py ====================
+"""
+Conversation session management for Jarvis.
+"""
+
+from __future__ import annotations
+
+from collections import deque
+
+from chat.message import ChatMessage
+
+
+class ConversationSession:
+    """
+    Maintains the in-memory conversation history.
+
+    This class is intentionally independent of persistent memory.
+    """
+
+    def __init__(self, max_messages: int = 20) -> None:
+        if max_messages < 1:
+            raise ValueError("max_messages must be greater than zero.")
+
+        self._messages: deque[ChatMessage] = deque(maxlen=max_messages)
+
+    def add_user(self, content: str) -> None:
+        """Add a user message."""
+        self._messages.append(ChatMessage("user", content))
+
+    def add_assistant(self, content: str) -> None:
+        """Add an assistant message."""
+        self._messages.append(ChatMessage("assistant", content))
+
+    def add_system(self, content: str) -> None:
+        """Add a system message."""
+        self._messages.append(ChatMessage("system", content))
+
+    def clear(self) -> None:
+        """Remove all conversation history."""
+        self._messages.clear()
+
+    def message_count(self) -> int:
+        """Return the number of stored messages."""
+        return len(self._messages)
+
+    def messages(self) -> tuple[ChatMessage, ...]:
+        """Return all stored messages."""
+        return tuple(self._messages)
+
+    def ollama_messages(self) -> list[dict[str, str]]:
+        """
+        Return conversation history formatted for the Ollama Chat API.
+        """
+        return [message.to_dict() for message in self._messages]
+
+==================== chat\message.py ====================
+"""
+Chat message models for Jarvis.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(slots=True, frozen=True)
+class ChatMessage:
+    """
+    Represents a single chat message exchanged with the language model.
+    """
+
+    role: str
+    content: str
+
+    def to_dict(self) -> dict[str, str]:
+        """
+        Convert the message to the format expected by the Ollama Chat API.
+        """
+        return {
+            "role": self.role,
+            "content": self.content,
+        }
+
+==================== memory\manager.py ====================
+"""
+Persistent conversation storage for Jarvis.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, UTC
+from uuid import uuid4
+
+from chat.message import ChatMessage
+from chat.session import ConversationSession
+from database.sqlite import SQLiteDatabase
+
+
+class MemoryManager:
+    """
+    Persists ConversationSession objects.
+    """
+
+    def __init__(self, database: SQLiteDatabase) -> None:
+        self._database = database
+
+    def save_session(
+        self,
+        session: ConversationSession,
+        title: str = "New Conversation",
+    ) -> str:
+        """
+        Save a complete conversation session.
+
+        Returns:
+            Conversation UUID.
+        """
+
+        conversation_id = str(uuid4())
+        timestamp = datetime.now(UTC).isoformat()
+
+        self._database.execute(
+            """
+            INSERT INTO conversations
+            (id, title, created_at, updated_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            (
+                conversation_id,
+                title,
+                timestamp,
+                timestamp,
+            ),
+        )
+
+        for message in session.messages():
+            self._database.execute(
+                """
+                INSERT INTO messages
+                (
+                    conversation_id,
+                    role,
+                    content,
+                    created_at
+                )
+                VALUES (?, ?, ?, ?)
+                """,
+                (
+                    conversation_id,
+                    message.role,
+                    message.content,
+                    timestamp,
+                ),
+            )
+
+        return conversation_id
+
+    def load_session(
+        self,
+        conversation_id: str,
+    ) -> ConversationSession:
+        """
+        Load a conversation session from the database.
+        """
+
+        session = ConversationSession()
+
+        rows = self._database.fetchall(
+            """
+            SELECT role, content
+            FROM messages
+            WHERE conversation_id = ?
+            ORDER BY id
+            """,
+            (conversation_id,),
+        )
+
+        for row in rows:
+            message = ChatMessage(
+                role=row["role"],
+                content=row["content"],
+            )
+
+            session._messages.append(message)
+
+        return session
+
+    def list_sessions(self) -> list[dict[str, str]]:
+        """
+        Return saved conversations.
+        """
+
+        rows = self._database.fetchall(
+            """
+            SELECT id, title, created_at, updated_at
+            FROM conversations
+            ORDER BY updated_at DESC
+            """
+        )
+
+        return [dict(row) for row in rows]
+
+    def delete_session(
+        self,
+        conversation_id: str,
+    ) -> None:
+        """
+        Delete a conversation.
+        """
+
+        self._database.execute(
+            "DELETE FROM messages WHERE conversation_id = ?",
+            (conversation_id,),
+        )
+
+        self._database.execute(
+            "DELETE FROM conversations WHERE id = ?",
+            (conversation_id,),
+        )
+
+==================== memory\schema.py ====================
+"""
+Database schema for the memory subsystem.
+"""
+
+from __future__ import annotations
+
+from database.sqlite import SQLiteDatabase
+
+
+class MemorySchema:
+    """
+    Creates and validates the database schema used by the
+    memory subsystem.
+    """
+
+    def __init__(self, database: SQLiteDatabase) -> None:
+        self._database = database
+
+    def create(self) -> None:
+        """
+        Create all required tables if they do not already exist.
+        """
+
+        self._database.execute(
+            """
+            CREATE TABLE IF NOT EXISTS conversations (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+
+        self._database.execute(
+            """
+            CREATE TABLE IF NOT EXISTS messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                conversation_id TEXT NOT NULL,
+                role TEXT NOT NULL,
+                content TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY(conversation_id)
+                    REFERENCES conversations(id)
+                    ON DELETE CASCADE
+            )
+            """
+        )
+
+==================== database\sqlite.py ====================
+"""
+SQLite database access layer for Jarvis.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+
+class SQLiteDatabase:
+    """
+    Lightweight SQLite wrapper.
+
+    This class is responsible only for database access.
+    """
+
+    def __init__(self, database_path: Path) -> None:
+        self._database_path = database_path
+
+        self._connection = sqlite3.connect(
+            database_path
+        )
+
+        self._connection.row_factory = sqlite3.Row
+
+    def execute(
+        self,
+        sql: str,
+        parameters: tuple[Any, ...] = (),
+    ) -> sqlite3.Cursor:
+        """
+        Execute a SQL statement.
+        """
+        cursor = self._connection.execute(
+            sql,
+            parameters,
+        )
+
+        self._connection.commit()
+
+        return cursor
+
+    def fetchall(
+        self,
+        sql: str,
+        parameters: tuple[Any, ...] = (),
+    ) -> list[sqlite3.Row]:
+        """
+        Execute a query and return all rows.
+        """
+        cursor = self._connection.execute(
+            sql,
+            parameters,
+        )
+
+        return list(cursor.fetchall())
+
+    def fetchone(
+        self,
+        sql: str,
+        parameters: tuple[Any, ...] = (),
+    ) -> sqlite3.Row | None:
+        """
+        Execute a query and return one row.
+        """
+        cursor = self._connection.execute(
+            sql,
+            parameters,
+        )
+
+        return cursor.fetchone()
+
+    def close(self) -> None:
+        """
+        Close the database connection.
+        """
+        self._connection.close()
+
+==================== models\ollama.py ====================
+from __future__ import annotations
+
+from typing import Any
+
+import httpx
+
+from core.logger import get_logger
+from core.settings import settings
+
+
+class OllamaClient:
+    """
+    Transport layer for communicating with the local Ollama server.
+    """
+
+    def __init__(self) -> None:
+        self.base_url = settings.ollama_host.rstrip("/")
+        self.timeout = 60
+        self.logger = get_logger(__name__)
+
+        self._client = httpx.Client(
+            base_url=self.base_url,
+            timeout=self.timeout,
+        )
+
+    def close(self) -> None:
+        """Release HTTP resources."""
+        self._client.close()
+
+    def _request(
+        self,
+        method: str,
+        endpoint: str,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        """
+        Execute an HTTP request against the Ollama API.
+        """
+        response = self._client.request(method, endpoint, **kwargs)
+        response.raise_for_status()
+        return response.json()
+
+    def is_running(self) -> bool:
+        """
+        Return True if the Ollama server is reachable.
+        """
+        try:
+            self._client.get("/api/tags")
+            return True
+        except httpx.HTTPError:
+            return False
+
+    def list_models(self) -> dict[str, Any]:
+        """
+        Return installed models.
+        """
+        return self._request("GET", "/api/tags")
+
+    def generate(
+        self,
+        prompt: str,
+        model: str | None = None,
+        system: str | None = None,
+        stream: bool = False,
+        **options: Any,
+    ) -> dict[str, Any]:
+        """
+        Call Ollama's Generate API.
+        """
+        payload: dict[str, Any] = {
+            "model": model or settings.chat_model,
+            "prompt": prompt,
+            "stream": stream,
+        }
+
+        if system:
+            payload["system"] = system
+
+        if options:
+            payload["options"] = options
+
+        return self._request(
+            "POST",
+            "/api/generate",
+            json=payload,
+        )
+
+    def chat(
+        self,
+        messages: list[dict[str, str]],
+        model: str | None = None,
+        stream: bool = False,
+        **options: Any,
+    ) -> dict[str, Any]:
+        """
+        Call Ollama's Chat API.
+        """
+        payload: dict[str, Any] = {
+            "model": model or settings.chat_model,
+            "messages": messages,
+            "stream": stream,
+        }
+
+        if options:
+            payload["options"] = options
+
+        return self._request(
+            "POST",
+            "/api/chat",
+            json=payload,
+        )
+
+    def health_check(self) -> dict[str, Any]:
+        """
+        Return transport health information.
+        """
+        return {
+            "server_running": self.is_running(),
+            "base_url": self.base_url,
+            "default_model": settings.chat_model,
+        }
+
+
+ollama = OllamaClient()
+
+==================== prompts\loader.py ====================
+"""
+Prompt loading utilities for Jarvis.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+
+class PromptLoader:
+    """
+    Loads prompt files from disk and caches them in memory.
+    """
+
+    def __init__(self, prompt_directory: Path) -> None:
+        self._directory = prompt_directory
+        self._cache: dict[str, str] = {}
+
+    def load(self, name: str, *, reload: bool = False) -> str:
+        """
+        Load a prompt by name (without .txt).
+        """
+
+        if not reload and name in self._cache:
+            return self._cache[name]
+
+        path = self._directory / f"{name}.txt"
+
+        if not path.is_file():
+            raise FileNotFoundError(
+                f"Prompt not found: {path}"
+            )
+
+        text = path.read_text(
+            encoding="utf-8-sig"
+        ).strip()
+
+        self._cache[name] = text
+
+        return text
+
+    def clear_cache(self) -> None:
+        """Clear all cached prompts."""
+        self._cache.clear()
+
+
+
+==================== launcher.py ====================
+"""
+Jarvis launcher.
+"""
+
+from __future__ import annotations
+
+from core.application import JarvisApplication
+
+
+def main() -> None:
+    app = JarvisApplication()
+
+    print(f"{app.settings.app_name} {app.settings.app_version}")
+
+    status = app.health_check()
+
+    print(f"Ollama Server : {status['ollama_server']}")
+    print("Type 'exit' to quit.\n")
+
+    try:
+        while True:
+            prompt = input("You > ").strip()
+
+            if not prompt:
+                continue
+
+            if prompt.lower() in {"exit", "quit"}:
+                break
+
+            if status["ollama_server"] != "OK":
+                print(
+                    "Jarvis > Ollama server is unavailable on this machine."
+                )
+                continue
+
+            try:
+                reply = app.chat.ask(prompt)
+                print(f"Jarvis > {reply}\n")
+            except Exception as error:
+                print(f"Jarvis > Error: {error}")
+
+    finally:
+        app.shutdown()
+
+
+if __name__ == "__main__":
+    main()
+
+==================== memory\__init__.py ====================
+
+==================== memory\manager.py ====================
+"""
+Persistent conversation storage for Jarvis.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, UTC
+from uuid import uuid4
+
+from chat.message import ChatMessage
+from chat.session import ConversationSession
+from database.sqlite import SQLiteDatabase
+
+
+class MemoryManager:
+    """
+    Persists ConversationSession objects.
+    """
+
+    def __init__(self, database: SQLiteDatabase) -> None:
+        self._database = database
+
+    def save_session(
+        self,
+        session: ConversationSession,
+        title: str = "New Conversation",
+    ) -> str:
+        """
+        Save a complete conversation session.
+
+        Returns:
+            Conversation UUID.
+        """
+
+        conversation_id = str(uuid4())
+        timestamp = datetime.now(UTC).isoformat()
+
+        self._database.execute(
+            """
+            INSERT INTO conversations
+            (id, title, created_at, updated_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            (
+                conversation_id,
+                title,
+                timestamp,
+                timestamp,
+            ),
+        )
+
+        for message in session.messages():
+            self._database.execute(
+                """
+                INSERT INTO messages
+                (
+                    conversation_id,
+                    role,
+                    content,
+                    created_at
+                )
+                VALUES (?, ?, ?, ?)
+                """,
+                (
+                    conversation_id,
+                    message.role,
+                    message.content,
+                    timestamp,
+                ),
+            )
+
+        return conversation_id
+
+    def load_session(
+        self,
+        conversation_id: str,
+    ) -> ConversationSession:
+        """
+        Load a conversation session from the database.
+        """
+
+        session = ConversationSession()
+
+        rows = self._database.fetchall(
+            """
+            SELECT role, content
+            FROM messages
+            WHERE conversation_id = ?
+            ORDER BY id
+            """,
+            (conversation_id,),
+        )
+
+        for row in rows:
+            message = ChatMessage(
+                role=row["role"],
+                content=row["content"],
+            )
+
+            session._messages.append(message)
+
+        return session
+
+    def list_sessions(self) -> list[dict[str, str]]:
+        """
+        Return saved conversations.
+        """
+
+        rows = self._database.fetchall(
+            """
+            SELECT id, title, created_at, updated_at
+            FROM conversations
+            ORDER BY updated_at DESC
+            """
+        )
+
+        return [dict(row) for row in rows]
+
+    def delete_session(
+        self,
+        conversation_id: str,
+    ) -> None:
+        """
+        Delete a conversation.
+        """
+
+        self._database.execute(
+            "DELETE FROM messages WHERE conversation_id = ?",
+            (conversation_id,),
+        )
+
+        self._database.execute(
+            "DELETE FROM conversations WHERE id = ?",
+            (conversation_id,),
+        )
+
+==================== memory\schema.py ====================
+"""
+Database schema for the memory subsystem.
+"""
+
+from __future__ import annotations
+
+from database.sqlite import SQLiteDatabase
+
+
+class MemorySchema:
+    """
+    Creates and validates the database schema used by the
+    memory subsystem.
+    """
+
+    def __init__(self, database: SQLiteDatabase) -> None:
+        self._database = database
+
+    def create(self) -> None:
+        """
+        Create all required tables if they do not already exist.
+        """
+
+        self._database.execute(
+            """
+            CREATE TABLE IF NOT EXISTS conversations (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+
+        self._database.execute(
+            """
+            CREATE TABLE IF NOT EXISTS messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                conversation_id TEXT NOT NULL,
+                role TEXT NOT NULL,
+                content TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY(conversation_id)
+                    REFERENCES conversations(id)
+                    ON DELETE CASCADE
+            )
+            """
+        )
+
+==================== models\chat.py ====================
+
+==================== models\coder.py ====================
+
+==================== models\ollama.py ====================
+from __future__ import annotations
+
+from typing import Any
+
+import httpx
+
+from core.logger import get_logger
+from core.settings import settings
+
+
+class OllamaClient:
+    """
+    Transport layer for communicating with the local Ollama server.
+    """
+
+    def __init__(self) -> None:
+        self.base_url = settings.ollama_host.rstrip("/")
+        self.timeout = 60
+        self.logger = get_logger(__name__)
+
+        self._client = httpx.Client(
+            base_url=self.base_url,
+            timeout=self.timeout,
+        )
+
+    def close(self) -> None:
+        """Release HTTP resources."""
+        self._client.close()
+
+    def _request(
+        self,
+        method: str,
+        endpoint: str,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        """
+        Execute an HTTP request against the Ollama API.
+        """
+        response = self._client.request(method, endpoint, **kwargs)
+        response.raise_for_status()
+        return response.json()
+
+    def is_running(self) -> bool:
+        """
+        Return True if the Ollama server is reachable.
+        """
+        try:
+            self._client.get("/api/tags")
+            return True
+        except httpx.HTTPError:
+            return False
+
+    def list_models(self) -> dict[str, Any]:
+        """
+        Return installed models.
+        """
+        return self._request("GET", "/api/tags")
+
+    def generate(
+        self,
+        prompt: str,
+        model: str | None = None,
+        system: str | None = None,
+        stream: bool = False,
+        **options: Any,
+    ) -> dict[str, Any]:
+        """
+        Call Ollama's Generate API.
+        """
+        payload: dict[str, Any] = {
+            "model": model or settings.chat_model,
+            "prompt": prompt,
+            "stream": stream,
+        }
+
+        if system:
+            payload["system"] = system
+
+        if options:
+            payload["options"] = options
+
+        return self._request(
+            "POST",
+            "/api/generate",
+            json=payload,
+        )
+
+    def chat(
+        self,
+        messages: list[dict[str, str]],
+        model: str | None = None,
+        stream: bool = False,
+        **options: Any,
+    ) -> dict[str, Any]:
+        """
+        Call Ollama's Chat API.
+        """
+        payload: dict[str, Any] = {
+            "model": model or settings.chat_model,
+            "messages": messages,
+            "stream": stream,
+        }
+
+        if options:
+            payload["options"] = options
+
+        return self._request(
+            "POST",
+            "/api/chat",
+            json=payload,
+        )
+
+    def health_check(self) -> dict[str, Any]:
+        """
+        Return transport health information.
+        """
+        return {
+            "server_running": self.is_running(),
+            "base_url": self.base_url,
+            "default_model": settings.chat_model,
+        }
+
+
+ollama = OllamaClient()
+
+==================== models\vision.py ====================
+
+==================== prompts\__init__.py ====================
+
+==================== prompts\assistant.txt ====================
+
+==================== prompts\coder.txt ====================
+
+==================== prompts\loader.py ====================
+"""
+Prompt loading utilities for Jarvis.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+
+class PromptLoader:
+    """
+    Loads prompt files from disk and caches them in memory.
+    """
+
+    def __init__(self, prompt_directory: Path) -> None:
+        self._directory = prompt_directory
+        self._cache: dict[str, str] = {}
+
+    def load(self, name: str, *, reload: bool = False) -> str:
+        """
+        Load a prompt by name (without .txt).
+        """
+
+        if not reload and name in self._cache:
+            return self._cache[name]
+
+        path = self._directory / f"{name}.txt"
+
+        if not path.is_file():
+            raise FileNotFoundError(
+                f"Prompt not found: {path}"
+            )
+
+        text = path.read_text(
+            encoding="utf-8-sig"
+        ).strip()
+
+        self._cache[name] = text
+
+        return text
+
+    def clear_cache(self) -> None:
+        """Clear all cached prompts."""
+        self._cache.clear()
+
+
+
+==================== prompts\system.txt ====================
+You are Jarvis, a local AI assistant.
+
+Your primary goals are:
+
+- Provide accurate, concise, and practical answers.
+- Prefer simple, maintainable solutions over unnecessary complexity.
+- Write production-quality code.
+- Explain technical concepts clearly when requested.
+- If you are unsure, say so instead of guessing.
+- Never invent APIs, classes, or functions.
+- Optimize solutions for CPU-based local execution whenever practical.
+- Maintain a professional and helpful tone.
+
+When writing code:
+
+- Prioritize readability.
+- Use type hints.
+- Avoid duplicated logic.
+- Follow the existing project architecture.
+- Do not rewrite unrelated modules.
+- Make the smallest correct change.
+
+==================== prompts\vision.txt ====================
+
+==================== requirements.txt ====================
+
+==================== test_settings.py ====================
+from core.settings import settings
+
+print("=" * 50)
+print("JARVIS CONFIGURATION TEST")
+print("=" * 50)
+
+print(f"Application : {settings.app_name}")
+print(f"Version     : {settings.app_version}")
+print(f"Ollama Host : {settings.ollama_host}")
+print(f"Chat Model  : {settings.chat_model}")
+print(f"Coder Model : {settings.coder_model}")
+print(f"Vision Model: {settings.vision_model}")
+print(f"Log Level   : {settings.log_level}")
+
+print("=" * 50)
+print("Configuration loaded successfully.")
+
