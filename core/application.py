@@ -1,16 +1,14 @@
-﻿"""
-Application container for Jarvis.
-"""
-
-from __future__ import annotations
+﻿from __future__ import annotations
 
 from pathlib import Path
 
+from agents.chat import ChatAgent
 from chat.engine import ChatEngine
 from chat.service import ChatService
 from core.assistant import Assistant
 from core.logger import get_logger
 from core.router import Router
+from core.services import ServiceRegistry
 from core.settings import settings
 from database.sqlite import SQLiteDatabase
 from memory.manager import MemoryManager
@@ -18,13 +16,13 @@ from models.ollama import OllamaClient
 
 
 class JarvisApplication:
-    """
-    Owns all long-lived shared application services.
-    """
 
     def __init__(self) -> None:
+
         self.settings = settings
         self.logger = get_logger(__name__)
+
+        self.services = ServiceRegistry()
 
         self.database = SQLiteDatabase(
             Path("database") / "jarvis.db"
@@ -45,12 +43,51 @@ class JarvisApplication:
             memory=self.memory,
         )
 
-        self.router = Router(
+        self.chat_agent = ChatAgent(
             self.chat
+        )
+
+        self.router = Router(
+            self.chat_agent
         )
 
         self.assistant = Assistant(
             self.router
+        )
+
+        self.services.register(
+            "database",
+            self.database,
+        )
+
+        self.services.register(
+            "memory",
+            self.memory,
+        )
+
+        self.services.register(
+            "ollama",
+            self.ollama,
+        )
+
+        self.services.register(
+            "chat",
+            self.chat,
+        )
+
+        self.services.register(
+            "chat_agent",
+            self.chat_agent,
+        )
+
+        self.services.register(
+            "router",
+            self.router,
+        )
+
+        self.services.register(
+            "assistant",
+            self.assistant,
         )
 
         self.logger.info(
@@ -60,6 +97,7 @@ class JarvisApplication:
         )
 
     def health_check(self) -> dict[str, str]:
+
         return {
             "application": "OK",
             "settings": "OK",
@@ -74,5 +112,6 @@ class JarvisApplication:
         }
 
     def shutdown(self) -> None:
+
         self.ollama.close()
         self.database.close()
