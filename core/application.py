@@ -58,6 +58,7 @@ class JarvisApplication:
         self.router = Router(
             self.chat_agent,
             self.document_agent,
+            self.document_service,
         )
 
         self.assistant = Assistant(

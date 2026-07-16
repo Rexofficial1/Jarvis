@@ -7,7 +7,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from documents.document import Document
-from documents.loader import load
+from documents.loader import SUPPORTED_TYPES, load
 
 
 class DocumentService:
@@ -18,8 +18,17 @@ class DocumentService:
     ) -> Document:
         return load(path)
 
+    def can_open(
+        self,
+        path: str | Path,
+    ) -> bool:
+
+        suffix = Path(path).suffix.lower()
+
+        return suffix in SUPPORTED_TYPES
+
     def supported_types(self) -> tuple[str, ...]:
-        return (
-            ".txt",
-            ".md",
+
+        return tuple(
+            sorted(SUPPORTED_TYPES.keys())
         )
