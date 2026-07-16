@@ -7,12 +7,17 @@ from __future__ import annotations
 from pathlib import Path
 
 from documents.document import Document
+from documents import excel
+from documents import pdf
 from documents import text
 
 
 SUPPORTED_TYPES = {
     ".txt": text.load,
     ".md": text.load,
+    ".pdf": pdf.load,
+    ".xlsx": excel.load,
+    ".xlsm": excel.load,
 }
 
 
