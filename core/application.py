@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from agents.chat import ChatAgent
+from agents.document import DocumentAgent
 from chat.engine import ChatEngine
 from chat.service import ChatService
 from core.assistant import Assistant
@@ -11,6 +12,7 @@ from core.router import Router
 from core.services import ServiceRegistry
 from core.settings import settings
 from database.sqlite import SQLiteDatabase
+from documents.service import DocumentService
 from memory.manager import MemoryManager
 from models.ollama import OllamaClient
 
@@ -43,12 +45,19 @@ class JarvisApplication:
             memory=self.memory,
         )
 
+        self.document_service = DocumentService()
+
         self.chat_agent = ChatAgent(
             self.chat
         )
 
+        self.document_agent = DocumentAgent(
+            self.document_service
+        )
+
         self.router = Router(
-            self.chat_agent
+            self.chat_agent,
+            self.document_agent,
         )
 
         self.assistant = Assistant(
@@ -76,8 +85,18 @@ class JarvisApplication:
         )
 
         self.services.register(
+            "document_service",
+            self.document_service,
+        )
+
+        self.services.register(
             "chat_agent",
             self.chat_agent,
+        )
+
+        self.services.register(
+            "document_agent",
+            self.document_agent,
         )
 
         self.services.register(
