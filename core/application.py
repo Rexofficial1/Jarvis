@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 from pathlib import Path
 
@@ -13,6 +13,9 @@ from core.services import ServiceRegistry
 from core.settings import settings
 from database.sqlite import SQLiteDatabase
 from documents.service import DocumentService
+from analysis.excel.analyzer import ExcelAnalyzer
+from commands.dispatcher import CommandDispatcher
+from commands.executor import CommandExecutor
 from memory.manager import MemoryManager
 from models.ollama import OllamaClient
 
@@ -47,6 +50,15 @@ class JarvisApplication:
 
         self.document_service = DocumentService()
 
+        self.excel_analyzer = ExcelAnalyzer()
+
+        self.command_dispatcher = CommandDispatcher()
+
+        self.command_executor = CommandExecutor(
+            
+            self.excel_analyzer,
+        )
+
         self.chat_agent = ChatAgent(
             self.chat
         )
@@ -56,13 +68,15 @@ class JarvisApplication:
         )
 
         self.router = Router(
-            self.chat_agent,
-            self.document_agent,
-            self.document_service,
-        )
+    self.chat_agent,
+    self.document_agent,
+    self.document_service,
+)
 
         self.assistant = Assistant(
-            self.router
+            self.router,
+            self.command_dispatcher,
+            self.command_executor,
         )
 
         self.services.register(
@@ -86,8 +100,23 @@ class JarvisApplication:
         )
 
         self.services.register(
-            "document_service",
-            self.document_service,
+    "document_service",
+    self.document_service,
+)
+
+        self.services.register(
+            "excel_analyzer",
+            self.excel_analyzer,
+        )
+
+        self.services.register(
+            "command_dispatcher",
+            self.command_dispatcher,
+        )
+
+        self.services.register(
+            "command_executor",
+            self.command_executor,
         )
 
         self.services.register(
@@ -135,3 +164,4 @@ class JarvisApplication:
 
         self.ollama.close()
         self.database.close()
+

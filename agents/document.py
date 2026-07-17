@@ -1,4 +1,4 @@
-﻿"""
+"""
 Document agent for Jarvis.
 """
 
@@ -28,20 +28,12 @@ class DocumentAgent(Agent):
         self,
         prompt: str,
     ) -> bool:
-        """
-        Temporary implementation.
-
-        Intelligent routing will replace this later.
-        """
         return False
 
     def handle(
         self,
         prompt: str,
     ) -> str:
-        """
-        Load a document from a file path.
-        """
 
         document = self._documents.open(
             Path(prompt)

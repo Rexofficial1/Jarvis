@@ -1,4 +1,4 @@
-﻿"""
+"""
 Request router for Jarvis.
 """
 

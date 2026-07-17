@@ -1,4 +1,4 @@
-﻿"""
+"""
 Jarvis launcher.
 """
 
@@ -8,9 +8,6 @@ from core.application import JarvisApplication
 
 
 def _normalize(command: str) -> str:
-    """
-    Normalize a command entered by the user.
-    """
     command = command.strip()
 
     if command.startswith("/"):
@@ -23,12 +20,6 @@ def _handle_command(
     app: JarvisApplication,
     command: str,
 ) -> bool:
-    """
-    Handle built-in commands.
-
-    Returns:
-        True if the command was handled.
-    """
 
     command = _normalize(command)
 
@@ -87,10 +78,26 @@ exit                 Exit Jarvis
             return True
 
         try:
-            app.assistant.load_conversation(conversation_id)
+            app.assistant.load_conversation(
+                conversation_id
+            )
             print("Jarvis > Conversation loaded.\n")
         except Exception as error:
-            print(f"Jarvis > Unable to load conversation: {error}\n")
+            print(
+                f"Jarvis > Unable to load conversation: {error}\n"
+            )
+
+        return True
+
+    # Route commands through the Assistant so they reach the executor.
+    intent = app.command_dispatcher.dispatch(command)
+
+    if intent is not None:
+        try:
+            result = app.assistant.ask(command)
+            print(f"Jarvis > {result}\n")
+        except Exception as error:
+            print(f"Jarvis > Error: {error}\n")
 
         return True
 
@@ -98,6 +105,7 @@ exit                 Exit Jarvis
 
 
 def main() -> None:
+
     app = JarvisApplication()
 
     print(f"{app.settings.app_name} {app.settings.app_version}")
@@ -108,6 +116,7 @@ def main() -> None:
     print("Type 'help' for commands.\n")
 
     try:
+
         while True:
 
             prompt = input("You > ").strip()
@@ -118,26 +127,32 @@ def main() -> None:
             try:
                 if _handle_command(app, prompt):
                     continue
+
             except KeyboardInterrupt:
                 break
 
             if status["ollama_server"] != "OK":
+
                 print(
                     "Jarvis > Ollama server is unavailable on this machine.\n"
                 )
+
                 continue
 
             try:
+
                 reply = app.assistant.ask(prompt)
+
                 print(f"Jarvis > {reply}\n")
 
             except Exception as error:
+
                 print(f"Jarvis > Error: {error}\n")
 
     finally:
+
         app.shutdown()
 
 
 if __name__ == "__main__":
     main()
-
