@@ -6,8 +6,9 @@ from __future__ import annotations
 
 from openpyxl import load_workbook
 
+from .classifier import WorkbookClassifier
+from .dispatcher import AnalyzerDispatcher
 from .duplicates import DuplicateDetector
-from .inventory import InventoryAnalyzer
 from .quality import QualityScanner
 from .recommendations import RecommendationEngine
 from .schema import detect_schema
@@ -16,57 +17,67 @@ from .supply_chain import SupplyChainAnalyzer
 
 class ExcelAnalyzer:
 
-    def analyze(self, workbook_path: str) -> dict:
+    def analyze(
+        self,
+        workbook_path: str,
+    ) -> dict:
 
         workbook = load_workbook(
             workbook_path,
             data_only=True,
         )
 
-        sheet = workbook.active
+        profile = WorkbookClassifier().classify(workbook)
 
-        headers = [
-            str(cell.value).strip()
-            for cell in sheet[1]
-            if cell.value
-        ]
+        sheet = profile.sheet
 
-        mapping = detect_schema(headers)
+        mapping = detect_schema(
+            profile.headers,
+        )
 
-        inventory = InventoryAnalyzer().summarize(
+        analyzer = AnalyzerDispatcher().dispatch(
+            profile.workbook_type,
+        )
+
+        analysis = analyzer.summarize(
             sheet,
             mapping,
+            profile.header_row,
         )
 
         quality = QualityScanner().analyze(
             sheet,
             mapping,
+            profile.header_row,
         )
 
         duplicates = DuplicateDetector().analyze(
             sheet,
             mapping,
+            profile.header_row,
         )
 
         supply_chain = SupplyChainAnalyzer().analyze(
             sheet,
             mapping,
+            profile.header_row,
         )
 
         recommendations = RecommendationEngine().generate(
-            inventory,
+            analysis,
             quality,
             supply_chain,
         )
 
         return {
             "workbook": workbook_path,
+            "workbook_type": profile.workbook_type,
+            "confidence": profile.confidence,
             "sheet": sheet.title,
-            "schema": mapping,
-            "inventory": inventory,
+            "header_row": profile.header_row,
+            "analysis": analysis,
             "quality": quality,
             "duplicates": duplicates,
             "supply_chain": supply_chain,
             "recommendations": recommendations,
         }
-

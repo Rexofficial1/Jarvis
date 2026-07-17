@@ -5,6 +5,7 @@ Duplicate detection utilities.
 from __future__ import annotations
 
 from collections import Counter
+
 from openpyxl.worksheet.worksheet import Worksheet
 
 
@@ -14,11 +15,12 @@ class DuplicateDetector:
         self,
         sheet: Worksheet,
         mapping: dict[str, str],
+        header_row: int = 1,
     ) -> dict:
 
         headers = {
             str(cell.value).strip(): index + 1
-            for index, cell in enumerate(sheet[1])
+            for index, cell in enumerate(sheet[header_row])
             if cell.value
         }
 
@@ -32,9 +34,17 @@ class DuplicateDetector:
 
         barcode_col = headers.get(barcode_header)
 
-        values = []
+        if barcode_col is None:
+            return {
+                "duplicate_count": 0,
+                "duplicates": [],
+            }
 
-        for row in range(2, sheet.max_row + 1):
+        values: list[str] = []
+
+        first_data_row = header_row + 1
+
+        for row in range(first_data_row, sheet.max_row + 1):
 
             value = sheet.cell(row, barcode_col).value
 
@@ -49,11 +59,9 @@ class DuplicateDetector:
         counts = Counter(values)
 
         duplicates = sorted(
-            [
-                barcode
-                for barcode, count in counts.items()
-                if count > 1
-            ]
+            barcode
+            for barcode, count in counts.items()
+            if count > 1
         )
 
         return {

@@ -5,6 +5,7 @@ Supply Chain Intelligence
 from __future__ import annotations
 
 from collections import defaultdict
+
 from openpyxl.worksheet.worksheet import Worksheet
 
 
@@ -14,18 +15,21 @@ class SupplyChainAnalyzer:
         self,
         sheet: Worksheet,
         mapping: dict[str, str],
+        header_row: int = 1,
     ) -> dict:
 
         headers = {
             str(cell.value).strip(): index + 1
-            for index, cell in enumerate(sheet[1])
+            for index, cell in enumerate(sheet[header_row])
             if cell.value
         }
 
         def column(field: str):
             header = mapping.get(field)
+
             if header is None:
                 return None
+
             return headers.get(header)
 
         category_col = column("category")
@@ -40,22 +44,24 @@ class SupplyChainAnalyzer:
         fast_moving = 0
         slow_moving = 0
 
-        for row in range(2, sheet.max_row + 1):
+        first_data_row = header_row + 1
 
-            qty = 0
-            sales = 0
+        for row in range(first_data_row, sheet.max_row + 1):
+
+            qty = 0.0
+            sales = 0.0
 
             if qty_col:
                 try:
                     qty = float(sheet.cell(row, qty_col).value or 0)
                 except Exception:
-                    qty = 0
+                    qty = 0.0
 
             if sale_col:
                 try:
                     sales = float(sheet.cell(row, sale_col).value or 0)
                 except Exception:
-                    sales = 0
+                    sales = 0.0
 
             if category_col:
                 value = sheet.cell(row, category_col).value
@@ -74,7 +80,7 @@ class SupplyChainAnalyzer:
             elif qty > sales:
                 slow_moving += 1
 
-        total_items = max(sheet.max_row - 1, 1)
+        total_items = max(sheet.max_row - header_row, 1)
 
         risk_score = round(
             ((dead_stock + slow_moving) / total_items) * 100,
@@ -101,4 +107,3 @@ class SupplyChainAnalyzer:
             "slow_moving_items": slow_moving,
             "inventory_risk_score": risk_score,
         }
-

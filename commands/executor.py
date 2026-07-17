@@ -11,21 +11,12 @@ from analysis.excel.analyzer import ExcelAnalyzer
 
 class CommandExecutor:
 
-    def __init__(
-        self,
-        excel: ExcelAnalyzer,
-    ) -> None:
-
+    def __init__(self, excel: ExcelAnalyzer) -> None:
         self._excel = excel
 
-    def execute(
-        self,
-        command: dict,
-    ) -> str:
+    def execute(self, command: dict) -> str:
 
-        intent = command.get("intent")
-
-        if intent != "analyze_document":
+        if command.get("intent") != "analyze_document":
             return "Unknown command."
 
         workbook = Path(command["target"])
@@ -33,11 +24,72 @@ class CommandExecutor:
         if not workbook.exists():
             return f"Workbook not found: {workbook}"
 
-        result = self._excel.analyze(
-            str(workbook)
-        )
+        result = self._excel.analyze(str(workbook))
 
-        inventory = result["inventory"]
+        workbook_type = result["workbook_type"]
+
+        if workbook_type == "daily_sales":
+            return self._daily_sales_report(workbook, result)
+
+        return self._inventory_report(workbook, result)
+
+    def _daily_sales_report(self, workbook, result):
+
+        analysis = result["analysis"]
+
+        lines = []
+
+        lines.append("=" * 60)
+        lines.append("JARVIS DAILY SALES REPORT")
+        lines.append("=" * 60)
+        lines.append("")
+
+        lines.append(f"Workbook      : {workbook.name}")
+        lines.append(f"Sheet         : {result['sheet']}")
+        lines.append(f"Header Row    : {result['header_row']}")
+        lines.append(f"Confidence    : {result['confidence']}%")
+        lines.append("")
+
+        lines.append("EXECUTIVE SUMMARY")
+        lines.append("-" * 60)
+        lines.append(f"Days Analysed       : {analysis['rows']}")
+        lines.append(f"Total Sales         : {analysis['total_sales']:,.2f}")
+        lines.append(f"Average Daily Sales : {analysis['average_daily_sales']:,.2f}")
+        lines.append("")
+
+        best_day = analysis.get("best_day")
+        worst_day = analysis.get("worst_day")
+
+        if best_day:
+            lines.append(
+                f"Best Day            : {best_day['date']} ({best_day['sales']:,.2f})"
+            )
+        else:
+            lines.append("Best Day            : N/A")
+
+        if worst_day:
+            lines.append(
+                f"Lowest Day          : {worst_day['date']} ({worst_day['sales']:,.2f})"
+            )
+        else:
+            lines.append("Lowest Day          : N/A")
+
+        lines.append("")
+
+        lines.append("OUTLET RANKING")
+        lines.append("-" * 60)
+
+        for i, (outlet, value) in enumerate(analysis["ranking"], start=1):
+            pct = analysis["contribution"].get(outlet, 0)
+            lines.append(
+                f"{i:>2}. {outlet:<12} {value:>12,.2f}   ({pct:>6.2f}%)"
+            )
+
+        return "\n".join(lines)
+
+    def _inventory_report(self, workbook, result):
+
+        inventory = result["analysis"]
         quality = result["quality"]
         duplicates = result["duplicates"]
         supply = result["supply_chain"]
@@ -82,4 +134,3 @@ class CommandExecutor:
             lines.append(f"- {item}")
 
         return "\n".join(lines)
-

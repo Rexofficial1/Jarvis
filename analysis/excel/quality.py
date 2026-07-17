@@ -13,15 +13,17 @@ class QualityScanner:
         self,
         sheet: Worksheet,
         mapping: dict[str, str],
+        header_row: int = 1,
     ) -> dict:
 
         headers = {
             str(cell.value).strip(): index + 1
-            for index, cell in enumerate(sheet[1])
+            for index, cell in enumerate(sheet[header_row])
             if cell.value
         }
 
         def column(field: str):
+
             header = mapping.get(field)
 
             if header is None:
@@ -38,26 +40,28 @@ class QualityScanner:
         negative_qty = 0
         empty_rows = 0
 
-        total_rows = max(sheet.max_row - 1, 0)
+        first_data_row = header_row + 1
 
-        for row in range(2, sheet.max_row + 1):
+        total_rows = max(
+            sheet.max_row - header_row,
+            0,
+        )
+
+        for row in range(first_data_row, sheet.max_row + 1):
 
             barcode = (
                 sheet.cell(row, barcode_col).value
-                if barcode_col
-                else None
+                if barcode_col else None
             )
 
             article = (
                 sheet.cell(row, article_col).value
-                if article_col
-                else None
+                if article_col else None
             )
 
             qty = (
                 sheet.cell(row, qty_col).value
-                if qty_col
-                else None
+                if qty_col else None
             )
 
             if (
@@ -99,4 +103,3 @@ class QualityScanner:
             "health_score": health_score,
             "total_rows": total_rows,
         }
-

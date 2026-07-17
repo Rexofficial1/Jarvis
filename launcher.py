@@ -19,12 +19,12 @@ def _normalize(command: str) -> str:
 def _handle_command(
     app: JarvisApplication,
     command: str,
-) -> bool:
+) -> bool | None:
 
     command = _normalize(command)
 
     if command in {"exit", "quit"}:
-        raise KeyboardInterrupt
+        return None
 
     if command == "help":
         print(
@@ -78,9 +78,7 @@ exit                 Exit Jarvis
             return True
 
         try:
-            app.assistant.load_conversation(
-                conversation_id
-            )
+            app.assistant.load_conversation(conversation_id)
             print("Jarvis > Conversation loaded.\n")
         except Exception as error:
             print(
@@ -89,7 +87,6 @@ exit                 Exit Jarvis
 
         return True
 
-    # Route commands through the Assistant so they reach the executor.
     intent = app.command_dispatcher.dispatch(command)
 
     if intent is not None:
@@ -119,38 +116,38 @@ def main() -> None:
 
         while True:
 
-            prompt = input("You > ").strip()
+            try:
+                prompt = input("You > ").strip()
+            except KeyboardInterrupt:
+                print("\nJarvis > Shutting down...")
+                break
 
             if not prompt:
                 continue
 
-            try:
-                if _handle_command(app, prompt):
-                    continue
+            handled = _handle_command(app, prompt)
 
-            except KeyboardInterrupt:
+            if handled is None:
+                print("Jarvis > Goodbye!")
                 break
 
-            if status["ollama_server"] != "OK":
+            if handled:
+                continue
 
+            if status["ollama_server"] != "OK":
                 print(
                     "Jarvis > Ollama server is unavailable on this machine.\n"
                 )
-
                 continue
 
             try:
-
                 reply = app.assistant.ask(prompt)
-
                 print(f"Jarvis > {reply}\n")
 
             except Exception as error:
-
                 print(f"Jarvis > Error: {error}\n")
 
     finally:
-
         app.shutdown()
 
 

@@ -16,15 +16,17 @@ class InventoryAnalyzer:
         self,
         sheet: Worksheet,
         mapping: dict[str, str],
+        header_row: int = 1,
     ) -> dict[str, int | float]:
 
         headers = {
             str(cell.value).strip(): index + 1
-            for index, cell in enumerate(sheet[1])
+            for index, cell in enumerate(sheet[header_row])
             if cell.value
         }
 
         def column(field: str):
+
             header = mapping.get(field)
 
             if header is None:
@@ -49,7 +51,9 @@ class InventoryAnalyzer:
         low_stock_items = 0
         out_of_stock_items = 0
 
-        for row in range(2, sheet.max_row + 1):
+        first_data_row = header_row + 1
+
+        for row in range(first_data_row, sheet.max_row + 1):
 
             rows += 1
 
