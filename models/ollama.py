@@ -1,9 +1,15 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
+import time
 from typing import Any
 
 import httpx
 
+from core.exceptions import (
+    ModelUnavailableError,
+    OllamaTimeoutError,
+    TransportError,
+)
 from core.logger import get_logger
 from core.settings import settings
 
@@ -24,7 +30,6 @@ class OllamaClient:
         )
 
     def close(self) -> None:
-        """Release HTTP resources."""
         self._client.close()
 
     def _request(
@@ -33,21 +38,83 @@ class OllamaClient:
         endpoint: str,
         **kwargs: Any,
     ) -> dict[str, Any]:
-        """
-        Execute an HTTP request against the Ollama API.
-        """
-        response = self._client.request(
-            method,
-            endpoint,
-            **kwargs,
-        )
-        response.raise_for_status()
-        return response.json()
+
+        last_exception = None
+
+        for attempt in range(
+            1,
+            settings.ollama_retry_count + 1,
+        ):
+
+            try:
+
+                self.logger.info(
+                    "HTTP %s %s (attempt %s/%s)",
+                    method,
+                    endpoint,
+                    attempt,
+                    settings.ollama_retry_count,
+                )
+
+                response = self._client.request(
+                    method,
+                    endpoint,
+                    **kwargs,
+                )
+
+                response.raise_for_status()
+
+                return response.json()
+
+            except httpx.TimeoutException as exc:
+
+                last_exception = exc
+
+                self.logger.warning(
+                    "Timeout contacting Ollama (attempt %s).",
+                    attempt,
+                )
+
+            except httpx.HTTPStatusError as exc:
+
+                status = exc.response.status_code
+
+                if status == 404:
+                    raise ModelUnavailableError(
+                        "Requested model was not found."
+                    ) from exc
+
+                last_exception = exc
+
+                self.logger.warning(
+                    "HTTP %s from Ollama (attempt %s).",
+                    status,
+                    attempt,
+                )
+
+            except httpx.HTTPError as exc:
+
+                last_exception = exc
+
+                self.logger.warning(
+                    "Transport error (attempt %s).",
+                    attempt,
+                )
+
+            if attempt < settings.ollama_retry_count:
+                time.sleep(settings.ollama_retry_delay)
+
+        if isinstance(last_exception, httpx.TimeoutException):
+            raise OllamaTimeoutError(
+                "Ollama server timed out."
+            ) from last_exception
+
+        raise TransportError(
+            "Unable to communicate with the Ollama server."
+        ) from last_exception
 
     def is_running(self) -> bool:
-        """
-        Return True if the Ollama server is reachable.
-        """
+
         try:
             self._client.get("/api/tags")
             return True
@@ -55,9 +122,7 @@ class OllamaClient:
             return False
 
     def list_models(self) -> dict[str, Any]:
-        """
-        Return installed models.
-        """
+
         return self._request(
             "GET",
             "/api/tags",
@@ -71,10 +136,8 @@ class OllamaClient:
         stream: bool = False,
         **options: Any,
     ) -> dict[str, Any]:
-        """
-        Call Ollama's Generate API.
-        """
-        payload: dict[str, Any] = {
+
+        payload = {
             "model": model or settings.chat_model,
             "prompt": prompt,
             "stream": stream,
@@ -99,10 +162,8 @@ class OllamaClient:
         stream: bool = False,
         **options: Any,
     ) -> dict[str, Any]:
-        """
-        Call Ollama's Chat API.
-        """
-        payload: dict[str, Any] = {
+
+        payload = {
             "model": model or settings.chat_model,
             "messages": messages,
             "stream": stream,
@@ -118,9 +179,7 @@ class OllamaClient:
         )
 
     def health_check(self) -> dict[str, Any]:
-        """
-        Return transport health information.
-        """
+
         return {
             "server_running": self.is_running(),
             "base_url": self.base_url,

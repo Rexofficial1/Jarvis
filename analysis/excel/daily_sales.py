@@ -6,9 +6,9 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from .alerts import AlertEngine
-from .insights import InsightEngine
-from .kpi import KPIEngine
+from .engines.alerts import AlertEngine
+from .engines.insights import InsightEngine
+from .engines.kpi import KPIEngine
 
 
 class DailySalesAnalyzer:

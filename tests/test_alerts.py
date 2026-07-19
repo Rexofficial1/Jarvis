@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import unittest
 
-from analysis.excel.alerts import AlertEngine
+from analysis.excel.engines.alerts import AlertEngine
 
 
 class TestAlertEngine(unittest.TestCase):

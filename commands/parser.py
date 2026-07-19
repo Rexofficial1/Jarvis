@@ -1,4 +1,4 @@
-﻿"""
+"""
 Natural language command parser.
 """
 
@@ -9,13 +9,22 @@ from dataclasses import dataclass
 
 @dataclass(slots=True)
 class Command:
-
     action: str
-
     target: str
 
 
 class CommandParser:
+
+    ACTION_ALIASES = {
+        "analyze": "analyze",
+        "analyse": "analyze",
+        "open": "open",
+        "load": "open",
+        "review": "analyze",
+        "inspect": "analyze",
+        "summarize": "summarize",
+        "summary": "summarize",
+    }
 
     def parse(
         self,
@@ -34,7 +43,12 @@ class CommandParser:
 
         action, target = parts
 
+        action = self.ACTION_ALIASES.get(
+            action.lower(),
+            action.lower(),
+        )
+
         return Command(
-            action=action.lower(),
-            target=target,
+            action=action,
+            target=target.strip(),
         )

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from openpyxl.worksheet.worksheet import Worksheet
 
-from .models import HeaderCandidate
+from ..models import HeaderCandidate
 
 
 HEADER_KEYWORDS = {

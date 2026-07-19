@@ -1,4 +1,4 @@
-﻿from pathlib import Path
+from pathlib import Path
 import os
 
 from dotenv import load_dotenv
@@ -35,6 +35,30 @@ class Settings(BaseModel):
 
     ollama_timeout: int = int(
         os.getenv("OLLAMA_TIMEOUT", "300")
+    )
+
+    ollama_retry_count: int = int(
+        os.getenv("OLLAMA_RETRY_COUNT", "3")
+    )
+
+    ollama_retry_delay: float = float(
+        os.getenv("OLLAMA_RETRY_DELAY", "1.0")
+    )
+
+    # -----------------------------
+    # Memory Ranking
+    # -----------------------------
+
+    memory_context_limit: int = int(
+        os.getenv("MEMORY_CONTEXT_LIMIT", "5")
+    )
+
+    memory_keyword_weight: float = float(
+        os.getenv("MEMORY_KEYWORD_WEIGHT", "1.0")
+    )
+
+    memory_recency_weight: float = float(
+        os.getenv("MEMORY_RECENCY_WEIGHT", "0.5")
     )
 
     log_level: str = os.getenv(

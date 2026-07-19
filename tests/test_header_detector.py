@@ -8,7 +8,7 @@ import unittest
 
 from openpyxl import Workbook
 
-from analysis.excel.header_detector import HeaderDetector
+from analysis.excel.core.header_detector import HeaderDetector
 
 
 class TestHeaderDetector(unittest.TestCase):

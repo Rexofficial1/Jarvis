@@ -1,4 +1,4 @@
-﻿"""
+"""
 High-level chat service for Jarvis.
 """
 
@@ -8,36 +8,42 @@ from pathlib import Path
 from uuid import uuid4
 
 from chat.engine import ChatEngine
+from chat.prompt_builder import PromptBuilder
 from chat.session import ConversationSession
 from memory.manager import MemoryManager
+from memory.retrieval import MemoryRetriever
 from prompts.loader import PromptLoader
 
 
 class ChatService:
     """
     Public conversation interface for Jarvis.
-
-    Owns the active conversation session and coordinates
-    interaction with the chat engine and persistent storage.
     """
 
     def __init__(
         self,
         engine: ChatEngine,
         memory: MemoryManager,
+        retriever: MemoryRetriever | None = None,
         max_messages: int = 20,
     ) -> None:
+
         self._engine = engine
         self._memory = memory
+        self._retriever = retriever
 
         self._session = ConversationSession(max_messages)
         self._conversation_id = str(uuid4())
 
         self._prompts = PromptLoader(Path("prompts"))
+        self._prompt_builder = PromptBuilder()
 
-    def ask(self, prompt: str) -> str:
+    def ask(
+        self,
+        prompt: str,
+    ) -> str:
         """
-        Send a prompt to the assistant and persist the conversation.
+        Send a prompt to the assistant.
         """
 
         if self._session.message_count() == 0:
@@ -47,7 +53,22 @@ class ChatService:
 
         self._session.add_user(prompt)
 
-        reply = self._engine.chat(self._session)
+        retrieved_messages = []
+
+        if self._retriever is not None:
+            retrieved_messages = self._retriever.search_context(
+                prompt,
+                limit=5,
+            )
+
+        prompt_messages = self._prompt_builder.build(
+            self._session,
+            retrieved_messages=retrieved_messages,
+        )
+
+        reply = self._engine.chat(
+            prompt_messages
+        )
 
         self._session.add_assistant(reply)
 
@@ -62,9 +83,6 @@ class ChatService:
         self,
         title: str = "New Conversation",
     ) -> None:
-        """
-        Start a brand-new conversation.
-        """
 
         self._session.clear()
         self._conversation_id = str(uuid4())
@@ -78,9 +96,6 @@ class ChatService:
         self,
         conversation_id: str,
     ) -> None:
-        """
-        Load a saved conversation.
-        """
 
         self._session = self._memory.load_session(
             conversation_id
@@ -89,30 +104,14 @@ class ChatService:
         self._conversation_id = conversation_id
 
     def history(self) -> list[dict[str, str]]:
-        """
-        Return saved conversations.
-        """
-
         return self._memory.list_sessions()
 
     def clear(self) -> None:
-        """
-        Clear only the in-memory conversation.
-        """
-
         self._session.clear()
 
     def message_count(self) -> int:
-        """
-        Return the number of messages in the current session.
-        """
-
         return self._session.message_count()
 
     @property
     def session(self) -> ConversationSession:
-        """
-        Return the active conversation session.
-        """
-
         return self._session

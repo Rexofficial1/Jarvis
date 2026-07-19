@@ -10,7 +10,7 @@ from __future__ import annotations
 from openpyxl.workbook.workbook import Workbook
 
 from .header_detector import HeaderDetector
-from .models import WorksheetProfile
+from ..models import WorksheetProfile
 
 
 class WorksheetProfiler:

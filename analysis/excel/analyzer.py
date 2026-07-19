@@ -6,8 +6,8 @@ from __future__ import annotations
 
 from openpyxl import load_workbook
 
-from .classifier import WorkbookClassifier
-from .dispatcher import AnalyzerDispatcher
+from .core.classifier import WorkbookClassifier
+from .core.dispatcher import AnalyzerDispatcher
 from .duplicates import DuplicateDetector
 from .quality import QualityScanner
 from .recommendations import RecommendationEngine

@@ -4,8 +4,8 @@ Workbook analyzer dispatcher.
 
 from __future__ import annotations
 
-from .inventory import InventoryAnalyzer
-from .daily_sales import DailySalesAnalyzer
+from ..inventory import InventoryAnalyzer
+from ..daily_sales import DailySalesAnalyzer
 
 
 class AnalyzerDispatcher:

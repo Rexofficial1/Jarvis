@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import unittest
 
-from analysis.excel.insights import InsightEngine
+from analysis.excel.engines.insights import InsightEngine
 
 
 class TestInsightEngine(unittest.TestCase):

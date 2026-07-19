@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from openpyxl.workbook.workbook import Workbook
 
-from .models import WorkbookProfile
+from ..models import WorkbookProfile
 from .profiler import WorksheetProfiler
 
 
